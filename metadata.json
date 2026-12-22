@@ -1,0 +1,6 @@
+{
+  "name": "ChartView Terminal",
+  "description": "Precision mobile-first financial charting interface replica featuring live candlestick rendering, interactive drawing tools, indicators, and multi-symbol switching.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
