@@ -106,7 +106,7 @@ export const FloatingDrawingBar: React.FC<FloatingDrawingBarProps> = ({
               onClick={() => onSelectTool(isActive ? 'cursor' : tool.id)}
               className={`flex h-[32px] flex-1 min-w-0 max-w-[40px] items-center justify-center rounded-[7px] transition-colors cursor-pointer ${
                 isActive
-                  ? 'bg-[#E6EEFF] text-[#1848CC]'
+                  ? 'bg-[#1E222D] text-white'
                   : 'text-[#2A2E39] hover:bg-[#F3F4F6] active:bg-[#EAECEF]'
               }`}
             >

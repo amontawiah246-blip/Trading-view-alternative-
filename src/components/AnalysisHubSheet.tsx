@@ -1,7 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react';
-import { DrawingObject, IndicatorItem, SymbolConfig, TimeframeId } from '../types/chart';
-import { formatPrice } from '../data/marketData';
+import { ArrowLeft, Bell, Check, ChevronRight, Lock, Plus, RotateCcw, SlidersHorizontal, Trash2, Unlock } from 'lucide-react';
+import {
+  ChartType,
+  CompareOverlay,
+  DrawingObject,
+  IndicatorItem,
+  IndicatorTemplate,
+  PriceAlert,
+  SymbolConfig,
+  SymbolId,
+  TimeframeId,
+} from '../types/chart';
+import { formatPrice, INITIAL_SYMBOLS, SYMBOL_WHEEL_ORDER } from '../data/marketData';
+import { TOOL_PLACEMENT_SPEC } from '../data/drawingToolsCatalog';
 import { SymbolBadge, TvEyeIcon, TvEyeOffIcon } from './TradingIcons';
 
 interface AnalysisHubSheetProps {
@@ -12,6 +23,25 @@ interface AnalysisHubSheetProps {
   indicators: IndicatorItem[];
   drawings: DrawingObject[];
   useGradientBg: boolean;
+  chartType: ChartType;
+  compareOverlays: CompareOverlay[];
+  alerts: PriceAlert[];
+  templates: IndicatorTemplate[];
+  onChangeChartType: (type: ChartType) => void;
+  onAddCompare: (symbolId: SymbolId, mode: 'percent' | 'price') => void;
+  onToggleCompare: (symbolId: SymbolId) => void;
+  onToggleCompareMode: (symbolId: SymbolId) => void;
+  onRemoveCompare: (symbolId: SymbolId) => void;
+  onAddAlert: (alert: Omit<PriceAlert, 'id' | 'createdAt' | 'triggered'>) => void;
+  onToggleAlert: (id: string) => void;
+  onResetAlert: (id: string) => void;
+  onRemoveAlert: (id: string) => void;
+  onSaveTemplate: (name: string) => void;
+  onApplyTemplate: (template: IndicatorTemplate) => void;
+  onDeleteTemplate: (id: string) => void;
+  onStartReplay: () => void;
+  onToggleDrawingLock: (id: string) => void;
+  onToggleDrawingVisible: (id: string) => void;
   onToggleGradient: () => void;
   onToggleIndicator: (id: string) => void;
   onRemoveIndicator: (id: string) => void;
@@ -20,10 +50,11 @@ interface AnalysisHubSheetProps {
   onResetChart: () => void;
   onOpenIndicators: () => void;
   onOpenCompare: () => void;
+  onOpenChartSettings?: () => void;
   onActionToast: (message: string) => void;
 }
 
-type HubSubView = 'main' | 'settings' | 'objects' | 'details' | 'technicals';
+type HubSubView = 'main' | 'settings' | 'objects' | 'details' | 'technicals' | 'chartType' | 'compare' | 'alerts' | 'templates';
 
 // Crisp TradingView-style hairline icons matching Screenshots 194414 & 194427
 const HubIcon = ({ children, className = 'h-[24px] w-[24px]' }: { children: React.ReactNode; className?: string }) => (
@@ -226,6 +257,25 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
   indicators,
   drawings,
   useGradientBg,
+  chartType,
+  compareOverlays,
+  alerts,
+  templates,
+  onChangeChartType,
+  onAddCompare,
+  onToggleCompare,
+  onToggleCompareMode,
+  onRemoveCompare,
+  onAddAlert,
+  onToggleAlert,
+  onResetAlert,
+  onRemoveAlert,
+  onSaveTemplate,
+  onApplyTemplate,
+  onDeleteTemplate,
+  onStartReplay,
+  onToggleDrawingLock,
+  onToggleDrawingVisible,
   onToggleGradient,
   onToggleIndicator,
   onRemoveIndicator,
@@ -233,12 +283,17 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
   onClearDrawings,
   onResetChart,
   onOpenIndicators,
-  onOpenCompare,
+  onOpenChartSettings,
   onActionToast,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [subView, setSubView] = useState<HubSubView>('main');
   const [isScrolled, setIsScrolled] = useState(false);
+  const [alertPrice, setAlertPrice] = useState('');
+  const [alertCondition, setAlertCondition] = useState<'crossing' | 'above' | 'below'>('crossing');
+  const [alertNote, setAlertNote] = useState('');
+  const [compareMode, setCompareMode] = useState<'percent' | 'price'>('percent');
+  const [templateName, setTemplateName] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragStartYRef = useRef<number | null>(null);
 
@@ -247,8 +302,10 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
       setExpanded(false);
       setSubView('main');
       setIsScrolled(false);
+    } else {
+      setAlertPrice(String(Number(symbol.price.toFixed(Math.max(0, symbol.decimals)))));
     }
-  }, [open]);
+  }, [open, symbol.price, symbol.decimals]);
 
   if (!open) return null;
 
@@ -284,6 +341,15 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
     objects: 'Object Tree',
     details: 'Symbol details',
     technicals: 'Technicals',
+    chartType: 'Chart type',
+    compare: 'Compare symbol',
+    alerts: 'Alerts',
+    templates: 'Indicator templates',
+  };
+
+  const openSub = (view: HubSubView) => {
+    setSubView(view);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
   };
 
   return (
@@ -370,8 +436,13 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setSubView('settings');
-                    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+                    if (onOpenChartSettings) {
+                      onClose();
+                      onOpenChartSettings();
+                    } else {
+                      setSubView('settings');
+                      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+                    }
                   }}
                   className="flex h-[68px] flex-col items-center justify-center gap-[6px] rounded-[12px] border border-[#E8EAEE] bg-white px-2 text-center text-[#131722] hover:bg-[#F7F8FA] active:bg-[#EFEFF2] transition-colors cursor-pointer"
                 >
@@ -460,10 +531,7 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenCompare();
-                  }}
+                  onClick={() => openSub('compare')}
                   className="flex h-[78px] flex-col items-center justify-center gap-[7px] rounded-[12px] bg-[#F3F4F6] px-2 text-center text-[#131722] hover:bg-[#EAECEF] active:bg-[#E1E4EA] transition-colors cursor-pointer"
                 >
                   <CompareIcon />
@@ -472,11 +540,7 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
 
                 <button
                   type="button"
-                  onClick={() =>
-                    fireAndClose(
-                      `Alert set for ${symbol.id} @ ${formatPrice(symbol.price, symbol.decimals)}`
-                    )
-                  }
+                  onClick={() => openSub('alerts')}
                   className="flex h-[78px] flex-col items-center justify-center gap-[7px] rounded-[12px] bg-[#F3F4F6] px-2 text-center text-[#131722] hover:bg-[#EAECEF] active:bg-[#E1E4EA] transition-colors cursor-pointer"
                 >
                   <AlertsIcon />
@@ -485,7 +549,10 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => fireAndClose('Bar Replay ready on current chart')}
+                  onClick={() => {
+                    onClose();
+                    onStartReplay();
+                  }}
                   className="flex h-[78px] flex-col items-center justify-center gap-[7px] rounded-[12px] bg-[#F3F4F6] px-2 text-center text-[#131722] hover:bg-[#EAECEF] active:bg-[#E1E4EA] transition-colors cursor-pointer"
                 >
                   <BarReplayIcon />
@@ -497,7 +564,7 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
               <div className="grid grid-cols-3 gap-[10px] mb-[18px]">
                 <button
                   type="button"
-                  onClick={() => fireAndClose('No saved indicator templates yet')}
+                  onClick={() => openSub('templates')}
                   className="flex h-[78px] flex-col items-center justify-center gap-[7px] rounded-[12px] bg-[#F3F4F6] px-1.5 text-center text-[#131722] hover:bg-[#EAECEF] active:bg-[#E1E4EA] transition-colors cursor-pointer"
                 >
                   <IndicatorTemplatesIcon />
@@ -508,7 +575,7 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => fireAndClose('Candles chart type active')}
+                  onClick={() => openSub('chartType')}
                   className="flex h-[78px] flex-col items-center justify-center gap-[7px] rounded-[12px] bg-[#F3F4F6] px-1.5 text-center text-[#131722] hover:bg-[#EAECEF] active:bg-[#E1E4EA] transition-colors cursor-pointer"
                 >
                   <ChartTypeIcon />
@@ -517,10 +584,7 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    setSubView('objects');
-                    if (scrollRef.current) scrollRef.current.scrollTop = 0;
-                  }}
+                  onClick={() => openSub('objects')}
                   className="flex h-[78px] flex-col items-center justify-center gap-[7px] rounded-[12px] bg-[#F3F4F6] px-1.5 text-center text-[#131722] hover:bg-[#EAECEF] active:bg-[#E1E4EA] transition-colors cursor-pointer"
                 >
                   <ObjectTreeIcon />
@@ -719,24 +783,68 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
                   </p>
                 ) : (
                   <div className="space-y-1.5">
-                    {drawings.map((d) => (
-                      <div
-                        key={d.id}
-                        className="flex items-center justify-between gap-2 rounded-[10px] bg-[#F3F4F6] px-3 py-2.5"
-                      >
-                        <span className="truncate text-[13px] font-medium capitalize text-[#131722]">
-                          {d.tool} · {d.symbol}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveDrawing(d.id)}
-                          aria-label="Remove drawing"
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#991F29] hover:bg-[#F4DEDF]/60 cursor-pointer"
+                    {drawings.map((d) => {
+                      const label = TOOL_PLACEMENT_SPEC[d.tool]?.label ?? d.tool;
+                      const hidden = d.visible === false;
+                      return (
+                        <div
+                          key={d.id}
+                          className="flex items-center justify-between gap-2 rounded-[10px] bg-[#F3F4F6] px-3 py-2.5"
                         >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    ))}
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/10"
+                              style={{ backgroundColor: d.color }}
+                            />
+                            <span
+                              className={`truncate text-[13px] ${
+                                hidden ? 'text-[#9DA1AB]' : 'font-medium text-[#131722]'
+                              }`}
+                            >
+                              {label} · {d.symbol}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => onToggleDrawingLock(d.id)}
+                              aria-label={d.locked ? 'Unlock drawing' : 'Lock drawing'}
+                              className={`flex h-8 w-8 items-center justify-center rounded-lg cursor-pointer ${
+                                d.locked
+                                  ? 'text-[#1848CC] bg-[#EEF2FF]'
+                                  : 'text-[#5D626E] hover:bg-black/5'
+                              }`}
+                            >
+                              {d.locked ? (
+                                <Lock className="h-3.5 w-3.5" />
+                              ) : (
+                                <Unlock className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onToggleDrawingVisible(d.id)}
+                              aria-label={hidden ? 'Show drawing' : 'Hide drawing'}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#131722] hover:bg-black/5 cursor-pointer"
+                            >
+                              {hidden ? (
+                                <TvEyeOffIcon className="h-4 w-4" />
+                              ) : (
+                                <TvEyeIcon className="h-4 w-4" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onRemoveDrawing(d.id)}
+                              aria-label="Remove drawing"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#991F29] hover:bg-[#F4DEDF]/60 cursor-pointer"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -814,6 +922,352 @@ export const AnalysisHubSheet: React.FC<AnalysisHubSheetProps> = ({
                   </div>
                   <div className="text-[11.5px] text-[#5D626E]">Buy</div>
                 </div>
+              </div>
+            </div>
+          )}
+          {/* Chart Type Sub-View */}
+          {subView === 'chartType' && (
+            <div className="py-3 space-y-1.5">
+              {(
+                [
+                  { id: 'candles', label: 'Candles', desc: 'Solid OHLC bodies with wicks' },
+                  { id: 'hollow', label: 'Hollow candles', desc: 'Hollow bullish bodies' },
+                  { id: 'bars', label: 'Bars', desc: 'Classic OHLC bar ticks' },
+                  { id: 'line', label: 'Line', desc: 'Connected close prices' },
+                  { id: 'area', label: 'Area', desc: 'Line with soft blue fill' },
+                  { id: 'heikin-ashi', label: 'Heikin Ashi', desc: 'Smoothed trend candles' },
+                ] as Array<{ id: ChartType; label: string; desc: string }>
+              ).map((item) => {
+                const active = chartType === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onChangeChartType(item.id);
+                      onClose();
+                    }}
+                    className={`flex w-full items-center justify-between rounded-[12px] px-4 py-3 text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#EEF2FF] text-[#1848CC] border border-[#1848CC]/30'
+                        : 'bg-[#F3F4F6] text-[#131722] hover:bg-[#EAECEF]'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-[14px] font-medium">{item.label}</div>
+                      <div className="text-[11.5px] text-[#5D626E]">{item.desc}</div>
+                    </div>
+                    {active && <Check className="h-4 w-4 shrink-0 text-[#1848CC]" strokeWidth={2.5} />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Compare Overlay Sub-View */}
+          {subView === 'compare' && (
+            <div className="py-3 space-y-4">
+              <div className="flex items-center gap-1.5 rounded-[10px] bg-[#F3F4F6] p-1">
+                {(['percent', 'price'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setCompareMode(m)}
+                    className={`flex-1 rounded-[8px] py-1.5 text-[12.5px] font-medium transition-colors cursor-pointer ${
+                      compareMode === m ? 'bg-white text-[#131722] shadow-sm' : 'text-[#5D626E]'
+                    }`}
+                  >
+                    {m === 'percent' ? 'Normalized %' : 'Scaled Price'}
+                  </button>
+                ))}
+              </div>
+
+              {compareOverlays.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11.5px] font-medium uppercase tracking-[0.03em] text-[#5D626E]">
+                    Active Overlays
+                  </div>
+                  {compareOverlays.map((ov) => (
+                    <div
+                      key={ov.symbolId}
+                      className="flex items-center justify-between gap-2 rounded-[10px] bg-[#F3F4F6] px-3 py-2.5"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: ov.color }}
+                        />
+                        <span className="text-[13.5px] font-medium text-[#131722]">{ov.symbolId}</span>
+                        <button
+                          type="button"
+                          onClick={() => onToggleCompareMode(ov.symbolId)}
+                          className="rounded bg-white px-1.5 py-0.5 text-[10.5px] font-medium text-[#5D626E] border border-[#DDE1E8] cursor-pointer"
+                        >
+                          {ov.mode === 'percent' ? '%' : 'Price'}
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onToggleCompare(ov.symbolId)}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#131722] hover:bg-black/5 cursor-pointer"
+                        >
+                          {ov.visible ? (
+                            <TvEyeIcon className="h-4 w-4" />
+                          ) : (
+                            <TvEyeOffIcon className="h-4 w-4" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveCompare(ov.symbolId)}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#991F29] hover:bg-[#F4DEDF]/60 cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="text-[11.5px] font-medium uppercase tracking-[0.03em] text-[#5D626E]">
+                  Add Symbol to Compare
+                </div>
+                {SYMBOL_WHEEL_ORDER.filter((id) => id !== symbol.id).map((id) => {
+                  const cfg = INITIAL_SYMBOLS[id];
+                  const added = compareOverlays.some((o) => o.symbolId === id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      disabled={added}
+                      onClick={() => onAddCompare(id, compareMode)}
+                      className="flex w-full items-center justify-between rounded-[11px] bg-[#F7F8FA] border border-[#ECEEF2] px-3 py-2.5 text-left hover:bg-[#F0F2F5] disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <SymbolBadge type={cfg.badgeType} size={24} />
+                        <div className="min-w-0">
+                          <div className="text-[13.5px] font-medium text-[#131722]">{cfg.id}</div>
+                          <div className="truncate text-[11.5px] text-[#5D626E]">{cfg.name}</div>
+                        </div>
+                      </div>
+                      <span className="text-[12px] font-medium text-[#1848CC]">
+                        {added ? 'Added' : 'Add'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Alerts Sub-View */}
+          {subView === 'alerts' && (
+            <div className="py-3 space-y-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const price = Number(alertPrice);
+                  if (!Number.isFinite(price) || price <= 0) return;
+                  onAddAlert({
+                    symbol: symbol.id,
+                    price,
+                    condition: alertCondition,
+                    note: alertNote.trim() || undefined,
+                    active: true,
+                  });
+                  setAlertNote('');
+                }}
+                className="rounded-[12px] bg-[#F7F8FA] border border-[#ECEEF2] p-3 space-y-2.5"
+              >
+                <div className="text-[12px] font-semibold text-[#131722]">
+                  New alert for {symbol.id}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-[#5D626E]">Price</span>
+                    <input
+                      type="number"
+                      step={symbol.decimals >= 2 ? '0.01' : '1'}
+                      value={alertPrice}
+                      onChange={(e) => setAlertPrice(e.target.value)}
+                      className="h-9 w-full rounded-[8px] border border-[#DDE1E8] bg-white px-2.5 text-[13px] tabular-nums text-[#131722] outline-none focus:border-[#1848CC]"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-[#5D626E]">Condition</span>
+                    <select
+                      value={alertCondition}
+                      onChange={(e) => setAlertCondition(e.target.value as 'crossing' | 'above' | 'below')}
+                      className="h-9 w-full rounded-[8px] border border-[#DDE1E8] bg-white px-2 text-[13px] text-[#131722] outline-none focus:border-[#1848CC]"
+                    >
+                      <option value="crossing">Crossing</option>
+                      <option value="above">Above</option>
+                      <option value="below">Below</option>
+                    </select>
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  placeholder="Optional note (e.g. Breakout level)"
+                  value={alertNote}
+                  onChange={(e) => setAlertNote(e.target.value)}
+                  className="h-9 w-full rounded-[8px] border border-[#DDE1E8] bg-white px-2.5 text-[13px] text-[#131722] outline-none focus:border-[#1848CC]"
+                />
+                <button
+                  type="submit"
+                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-[9px] bg-[#1848CC] text-[13px] font-medium text-white hover:bg-[#143DB0] cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  Create Alert
+                </button>
+              </form>
+
+              <div className="space-y-1.5">
+                <div className="text-[11.5px] font-medium uppercase tracking-[0.03em] text-[#5D626E]">
+                  {symbol.id} Alerts ({alerts.filter((a) => a.symbol === symbol.id).length})
+                </div>
+                {alerts.filter((a) => a.symbol === symbol.id).length === 0 ? (
+                  <p className="rounded-[10px] bg-[#F3F4F6] px-3 py-3 text-[13px] text-[#787B86]">
+                    No alerts set for {symbol.id}.
+                  </p>
+                ) : (
+                  alerts
+                    .filter((a) => a.symbol === symbol.id)
+                    .map((al) => (
+                      <div
+                        key={al.id}
+                        className="flex items-center justify-between gap-2 rounded-[10px] bg-[#F3F4F6] px-3 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[13.5px] font-medium tabular-nums text-[#131722]">
+                            <Bell
+                              className={`h-3.5 w-3.5 shrink-0 ${
+                                al.triggered
+                                  ? 'text-[#9DA1AB]'
+                                  : al.active
+                                  ? 'text-[#D9303E]'
+                                  : 'text-[#9DA1AB]'
+                              }`}
+                            />
+                            <span>{formatPrice(al.price, symbol.decimals)}</span>
+                            <span className="text-[11.5px] font-normal capitalize text-[#5D626E]">
+                              {al.condition}
+                            </span>
+                          </div>
+                          {al.note && (
+                            <div className="truncate text-[11.5px] text-[#5D626E] pl-5">{al.note}</div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {al.triggered ? (
+                            <button
+                              type="button"
+                              onClick={() => onResetAlert(al.id)}
+                              className="rounded-md bg-white border border-[#DDE1E8] px-2 py-1 text-[11px] font-medium text-[#1848CC] cursor-pointer"
+                            >
+                              Rearm
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onToggleAlert(al.id)}
+                              className={`rounded-md px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                                al.active
+                                  ? 'bg-[#EEF2FF] text-[#1848CC]'
+                                  : 'bg-white text-[#787B86] border border-[#DDE1E8]'
+                              }`}
+                            >
+                              {al.active ? 'Active' : 'Paused'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onRemoveAlert(al.id)}
+                            aria-label="Delete alert"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#991F29] hover:bg-[#F4DEDF]/60 cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Indicator Templates Sub-View */}
+          {subView === 'templates' && (
+            <div className="py-3 space-y-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const clean = templateName.trim();
+                  if (!clean) return;
+                  onSaveTemplate(clean);
+                  setTemplateName('');
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  placeholder="Template name (e.g. Scalp setup)"
+                  value={templateName}
+                  onChange={(e) => setTemplateName(e.target.value)}
+                  className="h-9 flex-1 rounded-[9px] border border-[#DDE1E8] bg-white px-3 text-[13px] text-[#131722] outline-none focus:border-[#1848CC]"
+                />
+                <button
+                  type="submit"
+                  disabled={!templateName.trim()}
+                  className="h-9 rounded-[9px] bg-[#1848CC] px-3.5 text-[13px] font-medium text-white hover:bg-[#143DB0] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  Save
+                </button>
+              </form>
+
+              <div className="space-y-1.5">
+                <div className="text-[11.5px] font-medium uppercase tracking-[0.03em] text-[#5D626E]">
+                  Saved Templates ({templates.length})
+                </div>
+                {templates.length === 0 ? (
+                  <p className="rounded-[10px] bg-[#F3F4F6] px-3 py-3 text-[13px] text-[#787B86]">
+                    Save your current {indicators.length} indicators to reuse them anytime.
+                  </p>
+                ) : (
+                  templates.map((tpl) => (
+                    <div
+                      key={tpl.id}
+                      className="flex items-center justify-between gap-2 rounded-[10px] bg-[#F3F4F6] px-3 py-2.5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onApplyTemplate(tpl);
+                          onClose();
+                        }}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <div className="truncate text-[13.5px] font-medium text-[#131722]">
+                          {tpl.name}
+                        </div>
+                        <div className="text-[11.5px] text-[#5D626E]">
+                          {tpl.indicators.length} indicators · Tap to apply
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteTemplate(tpl.id)}
+                        aria-label="Delete template"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#991F29] hover:bg-[#F4DEDF]/60 cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           )}

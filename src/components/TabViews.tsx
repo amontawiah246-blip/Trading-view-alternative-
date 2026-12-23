@@ -1,87 +1,8 @@
 import React, { useState } from 'react';
 import { ChevronRight, Search, TrendingUp, SlidersHorizontal, Bell, ShieldCheck, Palette } from 'lucide-react';
 import { SymbolId } from '../types/chart';
-import { INITIAL_SYMBOLS, WATCHLIST_ITEMS } from '../data/marketData';
-import { SymbolBadge } from './TradingIcons';
 
-export const WatchlistTab: React.FC<{ onOpenSymbol: (id: SymbolId) => void }> = ({
-  onOpenSymbol,
-}) => {
-  const [filter, setFilter] = useState<'All' | 'Crypto' | 'Metals' | 'Futures' | 'Forex'>('All');
-  const categories = ['All', 'Crypto', 'Metals', 'Futures', 'Forex'] as const;
-
-  const visible =
-    filter === 'All' ? WATCHLIST_ITEMS : WATCHLIST_ITEMS.filter((item) => item.category === filter);
-
-  return (
-    <div className="flex flex-1 flex-col bg-white overflow-hidden">
-      <div className="flex items-center justify-between border-b border-[#ECEEF2] px-4 py-3.5">
-        <h1 className="text-[18px] font-semibold tracking-tight text-[#131722]">Watchlist</h1>
-        <span className="text-[12.5px] text-[#787B86] tabular-nums">{visible.length} symbols</span>
-      </div>
-
-      <div className="flex items-center gap-1.5 overflow-x-auto px-4 py-2.5 border-b border-[#F0F3FA] no-scrollbar">
-        {categories.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            onClick={() => setFilter(cat)}
-            className={`whitespace-nowrap shrink-0 rounded-md px-3 py-1.5 text-[12.5px] font-medium transition-colors cursor-pointer ${
-              filter === cat
-                ? 'bg-[#131722] text-white'
-                : 'bg-[#F3F4F8] text-[#4B5563] hover:bg-[#E7E9F0]'
-            }`}
-          >
-            {cat}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex-1 overflow-y-auto divide-y divide-[#F0F3FA]">
-        {visible.map((row) => (
-          <button
-            key={row.id}
-            type="button"
-            onClick={() => onOpenSymbol(row.selectableSymbol ?? 'BTCUSD')}
-            className="flex w-full items-center justify-between px-4 py-3.5 text-left hover:bg-[#F8F9FD] active:bg-[#F0F3FA] transition-colors cursor-pointer"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <SymbolBadge
-                type={
-                  row.selectableSymbol
-                    ? INITIAL_SYMBOLS[row.selectableSymbol].badgeType
-                    : row.category === 'Crypto'
-                    ? 'btc'
-                    : row.category === 'Metals'
-                    ? 'goldbars'
-                    : 'nasdaq'
-                }
-                size={28}
-              />
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-[14.5px] font-semibold text-[#131722]">{row.ticker}</span>
-                  <span className="text-[11px] text-[#9CA3AF]">{row.exchange}</span>
-                </div>
-                <div className="truncate text-[12px] text-[#787B86]">{row.name}</div>
-              </div>
-            </div>
-            <div className="text-right tabular-nums shrink-0 pl-3">
-              <div className="text-[14.5px] font-medium text-[#131722]">{row.price}</div>
-              <div
-                className={`text-[12px] font-medium ${
-                  row.isPositive ? 'text-[#1848CC]' : 'text-[#991F29]'
-                }`}
-              >
-                {row.change} ({row.changePct})
-              </div>
-            </div>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-};
+export { WatchlistTab } from './WatchlistTab';
 
 export const ExploreTab: React.FC<{ onOpenSymbol: (id: SymbolId) => void }> = ({
   onOpenSymbol,
